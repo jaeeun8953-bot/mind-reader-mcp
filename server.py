@@ -20,9 +20,21 @@ def retrieve(question, records, k=12):
   if score>0: scores.append((score,i))
  return [i for _,i in sorted(scores,key=lambda x:(-x[0],x[1]))[:k]]
 
+def parse_array(value: str, name: str) -> list:
+    try:
+        result = json.loads(value)
+    except (ValueError, TypeError) as exc:
+        raise ValueError(f'{name}: JSON 배열 문자열이 필요합니다.') from exc
+    if not isinstance(result, list):
+        raise ValueError(f'{name}: JSON 배열이 필요합니다.')
+    return result
+
 @mcp.tool()
-def search_memories(question: str, person_id: str, observations: list[dict], document_text: str = '') -> dict:
-    """Search only the selected person's supplied observations. Each record requires person_id, id and fact. No server-side storage."""
+def search_memories(question: str, person_id: str, observations_json: str, document_text: str = '') -> dict:
+    """Search only the selected person's supplied observations. observations_json is a JSON-encoded array of objects, each requiring person_id, id and fact. No server-side storage."""
+    observations = parse_array(observations_json, 'observations_json')
+    if any(not isinstance(r, dict) or not all(isinstance(r.get(k), str) for k in ('person_id', 'id', 'fact')) for r in observations):
+        raise ValueError('각 기록에 person_id, id, fact 문자열이 필요합니다.')
     records = [r for r in observations if r.get('person_id') == person_id and isinstance(r.get('fact'), str)]
     indices = retrieve(question+' '+document_text[:3000], [r['fact'] for r in records])
     return {'person_id':person_id,'total':len(records),'retrieved_count':len(indices),'observations':[records[i] for i in indices], 'method':'character 2–3 gram TF-IDF cosine, top 12'}
@@ -34,15 +46,19 @@ def structure_observation(person_id: str, observation_id: str, behavior: str, si
     return {'person_id':person_id,'id':observation_id,'fact':('상황: '+situation+' / ' if situation else '')+behavior,'interpretation':interpretation,'feeling':feeling,'category':category}
 
 @mcp.tool()
-def evidence_score(direct_ids: list[str], indirect_ids: list[str], retrieved_ids: list[str]) -> dict:
-    """Validate cited IDs against retrieved records and compute the original heuristic, not accuracy."""
+def evidence_score(direct_ids_json: str, indirect_ids_json: str, retrieved_ids_json: str) -> dict:
+    """Each argument is a JSON-encoded array of string IDs. Validate cited IDs against retrieved records; heuristic, not accuracy."""
+    direct_ids, indirect_ids, retrieved_ids = [parse_array(v, n) for v, n in [(direct_ids_json, 'direct_ids_json'), (indirect_ids_json, 'indirect_ids_json'), (retrieved_ids_json, 'retrieved_ids_json')]]
+    if any(not isinstance(x, str) for a in (direct_ids, indirect_ids, retrieved_ids) for x in a):
+        raise ValueError('기록 ID는 문자열이어야 합니다.')
     valid=set(retrieved_ids); direct=set(direct_ids)&valid; indirect=(set(indirect_ids)&valid)-direct
     return {'direct_ids':sorted(direct),'indirect_ids':sorted(indirect),'score':min(100,20*len(direct)+min(15,5*len(indirect))),'note':'근거 충분도 임시 지표이며 정확도가 아닙니다.'}
 
 @mcp.tool()
-def summarize_verification(scores: list[float]) -> dict:
-    """Calculate metrics from user-confirmed scores (1, 0.5, 0)."""
-    if any(s not in (0,0.5,1) for s in scores): raise ValueError('판정은 0, 0.5, 1만 가능합니다.')
+def summarize_verification(scores_json: str) -> dict:
+    """scores_json is a JSON-encoded array of user-confirmed numeric scores (1, 0.5, 0)."""
+    scores = parse_array(scores_json, 'scores_json')
+    if any(type(s) not in (int, float) or s not in (0,0.5,1) for s in scores): raise ValueError('판정은 0, 0.5, 1만 가능합니다.')
     n=len(scores)
     return {'count':n,'full_match_percent':100*scores.count(1)/n if n else None,'weighted_percent':100*sum(scores)/n if n else None}
 
