@@ -1,6 +1,7 @@
 import os, re, math, json
 from collections import Counter
 from mcp.server.fastmcp import FastMCP
+from mcp.types import ToolAnnotations
 
 mcp = FastMCP('Mind Reader', host='0.0.0.0', port=int(os.getenv('PORT','8000')), stateless_http=True, json_response=True)
 
@@ -29,7 +30,8 @@ def parse_array(value: str, name: str) -> list:
         raise ValueError(f'{name}: JSON 배열이 필요합니다.')
     return result
 
-@mcp.tool()
+# Pure computation on supplied input; no storage, external calls or destructive effects.
+@mcp.tool(annotations=ToolAnnotations(title='Search supplied observations', readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
 def search_memories(question: str, person_id: str, observations_json: str, document_text: str = '') -> dict:
     """Search only the selected person's supplied observations. observations_json is a JSON-encoded array of objects, each requiring person_id, id and fact. No server-side storage."""
     observations = parse_array(observations_json, 'observations_json')
@@ -39,13 +41,15 @@ def search_memories(question: str, person_id: str, observations_json: str, docum
     indices = retrieve(question+' '+document_text[:3000], [r['fact'] for r in records])
     return {'person_id':person_id,'total':len(records),'retrieved_count':len(indices),'observations':[records[i] for i in indices], 'method':'character 2–3 gram TF-IDF cosine, top 12'}
 
-@mcp.tool()
+# Pure computation on supplied input; no storage, external calls or destructive effects.
+@mcp.tool(annotations=ToolAnnotations(title='Structure observation without storage', readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
 def structure_observation(person_id: str, observation_id: str, behavior: str, situation: str = '', interpretation: str = '', feeling: str = '', category: str = '') -> dict:
     """Structure an observation for the agent to retain in its own session. Does not persist data."""
     if not behavior.strip(): raise ValueError('관찰한 행동이 필요합니다.')
     return {'person_id':person_id,'id':observation_id,'fact':('상황: '+situation+' / ' if situation else '')+behavior,'interpretation':interpretation,'feeling':feeling,'category':category}
 
-@mcp.tool()
+# Pure computation on supplied input; no storage, external calls or destructive effects.
+@mcp.tool(annotations=ToolAnnotations(title='Calculate evidence sufficiency', readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
 def evidence_score(direct_ids_json: str, indirect_ids_json: str, retrieved_ids_json: str) -> dict:
     """Each argument is a JSON-encoded array of string IDs. Validate cited IDs against retrieved records; heuristic, not accuracy."""
     direct_ids, indirect_ids, retrieved_ids = [parse_array(v, n) for v, n in [(direct_ids_json, 'direct_ids_json'), (indirect_ids_json, 'indirect_ids_json'), (retrieved_ids_json, 'retrieved_ids_json')]]
@@ -54,7 +58,8 @@ def evidence_score(direct_ids_json: str, indirect_ids_json: str, retrieved_ids_j
     valid=set(retrieved_ids); direct=set(direct_ids)&valid; indirect=(set(indirect_ids)&valid)-direct
     return {'direct_ids':sorted(direct),'indirect_ids':sorted(indirect),'score':min(100,20*len(direct)+min(15,5*len(indirect))),'note':'근거 충분도 임시 지표이며 정확도가 아닙니다.'}
 
-@mcp.tool()
+# Pure computation on supplied input; no storage, external calls or destructive effects.
+@mcp.tool(annotations=ToolAnnotations(title='Summarize verification scores', readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False))
 def summarize_verification(scores_json: str) -> dict:
     """scores_json is a JSON-encoded array of user-confirmed numeric scores (1, 0.5, 0)."""
     scores = parse_array(scores_json, 'scores_json')
